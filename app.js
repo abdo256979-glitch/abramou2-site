@@ -1,394 +1,535 @@
-const SUPABASE_URL = "https://YOUR_PROJECT_REF.supabase.co";
-const SUPABASE_ANON_KEY = "YOUR_SUPABASE_ANON_KEY";
-const API_URL = `${SUPABASE_URL}/functions/v1/api`;
+const API_BASE = "https://meongoamrwzkmawyjmke.supabase.co/functions/v1/api";
 
-let currentUser = null;
-let sessionToken = localStorage.getItem("abramou2_token") || null;
+const state = {
+  token: localStorage.getItem("abramou2_token") || "",
+  user: null,
+  authMode: "login",
+  reactionReady: false,
+  reactionStart: 0,
+  reactionTimer: null,
+};
 
-// --- 1. COUNTDOWN (21:00 Maghrib) ---
-function updateCountdown() {
-  const now = new Date();
-  const maghribNow = new Date(now.toLocaleString("en-US", { timeZone: "Africa/Casablanca" }));
-  const target = new Date(maghribNow);
-  target.setHours(21, 0, 0, 0);
+const el = (id) => document.getElementById(id);
 
-  const diffMs = target - maghribNow;
-  const statusEl = document.getElementById("live-status-text");
-
-  if (diffMs <= 0 && diffMs > -4 * 3600 * 1000) {
-    document.getElementById("cd-hours").textContent = "00";
-    document.getElementById("cd-mins").textContent = "00";
-    document.getElementById("cd-secs").textContent = "00";
-    statusEl.textContent = "🔴 LIVE DABA! Dkhol tferrej f Kick!";
-    return;
-  }
-
-  if (diffMs <= -4 * 3600 * 1000) {
-    target.setDate(target.getDate() + 1);
-  }
-
-  const remaining = Math.max(0, target - maghribNow);
-  const h = Math.floor(remaining / 3600000);
-  const m = Math.floor((remaining % 3600000) / 60000);
-  const s = Math.floor((remaining % 60000) / 1000);
-
-  document.getElementById("cd-hours").textContent = String(h).padStart(2, "0");
-  document.getElementById("cd-mins").textContent = String(m).padStart(2, "0");
-  document.getElementById("cd-secs").textContent = String(s).padStart(2, "0");
-  statusEl.textContent = "⏳ L-live kaybda kol nhar m3a 21:00 (waqt l-Maghrib)";
+function extractToken(data) {
+  return (
+    data?.token ||
+    data?.session_token ||
+    data?.access_token ||
+    data?.session?.access_token ||
+    data?.data?.token ||
+    ""
+  );
 }
-setInterval(updateCountdown, 1000);
-updateCountdown();
 
-// --- 2. API HELPER ---
-async function apiCall(endpoint, method = "GET", body = null) {
+function extractUser(data) {
+  return data?.user || data?.profile || data?.data?.user || null;
+}
+
+async function apiRequest(path, options = {}) {
+  const cleanPath = String(path || "").replace(/^\/+/, "");
   const headers = {
     "Content-Type": "application/json",
-    "apikey": SUPABASE_ANON_KEY,
-    "Authorization": `Bearer ${SUPABASE_ANON_KEY}`
+    ...(options.headers || {}),
   };
-  if (sessionToken) {
-    headers["x-session-token"] = sessionToken;
+
+  if (state.token) {
+    headers["x-session-token"] = state.token;
+    if (!headers["Authorization"]) {
+      headers["Authorization"] = `Bearer ${state.token}`;
+    }
   }
 
-  const opts = { method, headers };
-  if (body) opts.body = JSON.stringify(body);
+  const res = await fetch(`${API_BASE}/${cleanPath}`, {
+    ...options,
+    headers,
+  });
 
-  const res = await fetch(`${API_URL}${endpoint}`, opts);
-  const data = await res.json();
+  const rawText = await res.text();
+  let data = {};
+  try {
+    data = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    data = { error: rawText || "Rad ghir m-riguél mn s-server" };
+  }
+
   if (!res.ok) {
-    throw new Error(data.error || "Wqe3 mochkil f s-server");
+    throw new Error(data.error || data.message || `Error ${res.status}: T-talab ma nj7ch`);
   }
+
   return data;
 }
 
-// --- 3. LOAD PUBLIC DATA ---
-async function loadPublicData() {
-  try {
-    const data = await apiCall("/public");
-    document.getElementById("daily-message-text").textContent = data.dailyMessage || "Marhba bikom f l-community dyal Abramou2!";
-    renderActivities(data.activities || []);
-  } catch {
-    document.getElementById("daily-message-text").textContent = "Marhba bikom f l-community dyal Abramou2!";
-    renderActivities([]);
-  }
+function getLevelInfo(points = 0) {
+  if (points >= 1000) return "Niveau 5 - Ostora";
+  if (points >= 500) return "Niveau 4 - Mohtarif";
+  if (points >= 250) return "Niveau 3 - Motaqaddim";
+  if (points >= 100) return "Niveau 2 - Hami";
+  return "Niveau 1 - Mobtadi2";
 }
 
-function renderActivities(list) {
-  const container = document.getElementById("activities-list");
-  if (!list.length) {
-    container.innerHTML = `<div class="card"><p>Ma kaynin activités jdada l-youm. Rje3 men be3d!</p></div>`;
+function renderUserBar() {
+  const bar = el("userBar");
+  const adminTab = document.querySelector('.nav-btn[data-tab="admin"]');
+  const usernameEl = el("profileUsername");
+  const levelEl = el("profileLevel");
+  const pointsEl = el("profilePoints");
+  const streakEl = el("profileStreak");
+
+  if (!state.user) {
+    adminTab?.classList.add("hidden");
+    if (bar) {
+      bar.innerHTML = `<button class="btn btn-primary" id="openAuthBtn" type="button">Dkhol / T-sajjel</button>`;
+      el("openAuthBtn")?.addEventListener("click", () => openAuthModal("login"));
+    }
+    if (usernameEl) usernameEl.textContent = "@user";
+    if (levelEl) levelEl.textContent = "Niveau 1 - Mobtadi2";
+    if (pointsEl) pointsEl.textContent = "0";
+    if (streakEl) streakEl.textContent = "0";
     return;
   }
-  container.innerHTML = list.map(act => `
-    <div class="card">
-      <span class="act-date">📅 ${escapeHtml(act.date_label)}</span>
-      <h3>${escapeHtml(act.title)}</h3>
-      <p>${escapeHtml(act.description)}</p>
-    </div>
-  `).join("");
-}
 
-function escapeHtml(str) {
-  const div = document.createElement("div");
-  div.textContent = String(str || "");
-  return div.innerHTML;
-}
-
-// --- 4. AUTH & PROFILE ---
-function getLevelName(points) {
-  if (points >= 1500) return "Niveau 5 - Ostorat Abramou2 👑";
-  if (points >= 800) return "Niveau 4 - VIP dyal L-Live 💎";
-  if (points >= 400) return "Niveau 3 - Mou7tarif ⚡";
-  if (points >= 150) return "Niveau 2 - Mo7arib 🔥";
-  return "Niveau 1 - Mobtadi2 🌱";
-}
-
-function renderAuthUI() {
-  const authNav = document.getElementById("auth-nav");
-  const userDash = document.getElementById("user-dashboard");
-  const guestPrompt = document.getElementById("guest-prompt");
-  const adminSec = document.getElementById("admin-section");
-
-  if (currentUser) {
-    authNav.innerHTML = `<span style="font-weight:700; color:var(--kick);">@${escapeHtml(currentUser.username)}</span>`;
-    userDash.classList.remove("hidden");
-    guestPrompt.classList.add("hidden");
-
-    document.getElementById("profile-username").textContent = `@${currentUser.username}`;
-    document.getElementById("profile-points").textContent = currentUser.points;
-    document.getElementById("profile-streak").textContent = `${currentUser.streak} 🔥`;
-    document.getElementById("profile-level").textContent = getLevelName(currentUser.points);
-
-    if (currentUser.is_admin) {
-      adminSec.classList.remove("hidden");
-    } else {
-      adminSec.classList.add("hidden");
-    }
+  if (state.user.is_admin) {
+    adminTab?.classList.remove("hidden");
   } else {
-    authNav.innerHTML = `<button id="open-auth-btn" class="btn btn-primary">Dkhol / T-sajjel</button>`;
-    document.getElementById("open-auth-btn").addEventListener("click", () => openModal("login"));
-    userDash.classList.add("hidden");
-    guestPrompt.classList.remove("hidden");
-    adminSec.classList.add("hidden");
+    adminTab?.classList.add("hidden");
+  }
+
+  if (bar) {
+    bar.innerHTML = `
+      <div class="user-pill">
+        <span>@${state.user.username}</span>
+        <span class="pts-badge">${state.user.points || 0} PTS</span>
+        <button class="btn btn-ghost" id="logoutBtn" type="button">Khrouj</button>
+      </div>
+    `;
+    el("logoutBtn")?.addEventListener("click", () => {
+      state.token = "";
+      state.user = null;
+      localStorage.removeItem("abramou2_token");
+      renderUserBar();
+    });
+  }
+
+  if (usernameEl) usernameEl.textContent = `@${state.user.username}`;
+  if (levelEl) levelEl.textContent = getLevelInfo(state.user.points || 0);
+  if (pointsEl) pointsEl.textContent = String(state.user.points || 0);
+  if (streakEl) streakEl.textContent = String(state.user.streak || 0);
+}
+
+function openAuthModal(mode = "login") {
+  state.authMode = mode;
+  if (el("authTitle")) {
+    el("authTitle").textContent = mode === "login" ? "Dkhol" : "Compte Jdid";
+  }
+  if (el("toggleAuthModeBtn")) {
+    el("toggleAuthModeBtn").textContent =
+      mode === "login" ? "Ma 3ndekch compte? Compte Jdid" : "3ndek compte? Dkhol";
+  }
+  if (el("authError")) el("authError").textContent = "";
+  el("authModal")?.classList.remove("hidden");
+}
+
+function closeAuthModal() {
+  el("authModal")?.classList.add("hidden");
+  if (el("authError")) el("authError").textContent = "";
+}
+
+async function submitAuth(e) {
+  if (e) e.preventDefault();
+
+  const username = el("authUsername")?.value.trim() || "";
+  const password = el("authPassword")?.value || "";
+  const submitBtn = el("authSubmitBtn");
+
+  if (el("authError")) el("authError").textContent = "";
+
+  if (!username || !password) {
+    if (el("authError")) el("authError").textContent = "3mmer l-username w l-password.";
+    return;
+  }
+
+  try {
+    if (submitBtn) submitBtn.disabled = true;
+    const endpoint = state.authMode === "login" ? "login" : "register";
+    const data = await apiRequest(endpoint, {
+      method: "POST",
+      body: JSON.stringify({ username, password }),
+    });
+
+    const token = extractToken(data);
+    const user = extractUser(data);
+
+    if (token) {
+      state.token = token;
+      localStorage.setItem("abramou2_token", token);
+    }
+
+    if (user) {
+      state.user = user;
+    } else if (state.token) {
+      await fetchCurrentUser();
+    } else {
+      state.user = { username, points: 0, streak: 0 };
+    }
+
+    if (el("authPassword")) el("authPassword").value = "";
+    closeAuthModal();
+    renderUserBar();
+    await loadLeaderboard();
+  } catch (err) {
+    if (el("authError")) el("authError").textContent = err.message || "Wqe3 mochkil f d-dkhol.";
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 }
 
 async function fetchCurrentUser() {
-  if (!sessionToken) {
-    currentUser = null;
-    renderAuthUI();
+  if (!state.token) {
+    state.user = null;
+    renderUserBar();
     return;
   }
+
   try {
-    const data = await apiCall("/me");
-    currentUser = data.user;
+    const data = await apiRequest("me");
+    const user = extractUser(data);
+    if (!user) {
+      throw new Error("Ma t-qderch y-t-jbad l-compte");
+    }
+    state.user = user;
   } catch {
-    sessionToken = null;
+    state.token = "";
+    state.user = null;
     localStorage.removeItem("abramou2_token");
-    currentUser = null;
   }
-  renderAuthUI();
+  renderUserBar();
 }
 
-// Modal logic
-let authMode = "login";
-const modal = document.getElementById("auth-modal");
-
-function openModal(mode = "login") {
-  authMode = mode;
-  modal.classList.remove("hidden");
-  document.getElementById("auth-error").textContent = "";
-  if (mode === "login") {
-    document.getElementById("tab-login").classList.add("active");
-    document.getElementById("tab-register").classList.remove("active");
-    document.getElementById("auth-submit-btn").textContent = "Dkhol";
-  } else {
-    document.getElementById("tab-register").classList.add("active");
-    document.getElementById("tab-login").classList.remove("active");
-    document.getElementById("auth-submit-btn").textContent = "Kriyi Compte";
-  }
-}
-
-document.getElementById("open-auth-btn").addEventListener("click", () => openModal("login"));
-document.getElementById("guest-login-btn").addEventListener("click", () => openModal("login"));
-document.getElementById("close-modal").addEventListener("click", () => modal.classList.add("hidden"));
-document.getElementById("tab-login").addEventListener("click", () => openModal("login"));
-document.getElementById("tab-register").addEventListener("click", () => openModal("register"));
-
-document.getElementById("auth-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const username = document.getElementById("auth-username").value.trim();
-  const password = document.getElementById("auth-password").value;
-  const errEl = document.getElementById("auth-error");
-  errEl.textContent = "";
+async function loadPublicData() {
+  const banner = el("dailyMessageBanner") || el("daily-message-text");
+  const list = el("activitiesList");
 
   try {
-    const endpoint = authMode === "login" ? "/auth/login" : "/auth/register";
-    const data = await apiCall(endpoint, "POST", { username, password });
-    sessionToken = data.token;
-    localStorage.setItem("abramou2_token", sessionToken);
-    currentUser = data.user;
-    modal.classList.add("hidden");
-    e.target.reset();
-    renderAuthUI();
-  } catch (err) {
-    errEl.textContent = err.message;
-  }
-});
-
-document.getElementById("logout-btn").addEventListener("click", async () => {
-  try {
-    await apiCall("/auth/logout", "POST");
-  } catch {}
-  sessionToken = null;
-  localStorage.removeItem("abramou2_token");
-  currentUser = null;
-  renderAuthUI();
-});
-
-// --- 5. DAILY CHECK-IN ---
-document.getElementById("checkin-btn").addEventListener("click", async () => {
-  if (!currentUser) return openModal("login");
-  try {
-    const data = await apiCall("/checkin", "POST");
-    currentUser = data.user;
-    renderAuthUI();
-    alert(data.message || "T-zadat +25 points!");
-  } catch (err) {
-    alert(err.message);
-  }
-});
-
-// --- 6. GAMES (SERVER VERIFIED) ---
-document.getElementById("guess-btn").addEventListener("click", async () => {
-  if (!currentUser) return openModal("login");
-  const guess = Number(document.getElementById("guess-input").value);
-  const resEl = document.getElementById("guess-result");
-
-  if (!guess || guess < 1 || guess > 100) {
-    resEl.textContent = "3ti raqm bin 1 w 100!";
-    return;
-  }
-
-  try {
-    const data = await apiCall("/game/guess", "POST", { guess });
-    resEl.textContent = data.message;
-    if (data.user) {
-      currentUser = data.user;
-      renderAuthUI();
+    const data = await apiRequest("site-data");
+    if (banner) {
+      banner.textContent =
+        data.daily_message ||
+        data.message ||
+        "Marhba bik f l-community dyal Abramou2!";
     }
-  } catch (err) {
-    resEl.textContent = err.message;
-  }
-});
-
-// Speed game
-let speedState = "idle";
-let speedChallengeId = null;
-let greenShownAt = 0;
-let waitTimeout = null;
-
-const speedBox = document.getElementById("speed-box");
-const speedRes = document.getElementById("speed-result");
-
-speedBox.addEventListener("click", async () => {
-  if (!currentUser) return openModal("login");
-
-  if (speedState === "idle") {
-    speedState = "wait";
-    speedBox.className = "speed-pad state-wait";
-    speedBox.textContent = "Tsenna... ma t3fes 7ta ywelli KHDAR!";
-    speedRes.textContent = "";
-
-    try {
-      const challenge = await apiCall("/game/speed/start", "POST");
-      speedChallengeId = challenge.challengeId;
-      const delay = 1500 + Math.random() * 2500;
-
-      waitTimeout = setTimeout(() => {
-        if (speedState !== "wait") return;
-        speedState = "go";
-        greenShownAt = performance.now();
-        speedBox.className = "speed-pad state-go";
-        speedBox.textContent = "3FES DABA! (KHDAR)";
-      }, delay);
-    } catch (err) {
-      speedState = "idle";
-      speedBox.className = "speed-pad state-idle";
-      speedBox.textContent = "3fes hna bach tebda";
-      speedRes.textContent = err.message;
-    }
-  } else if (speedState === "wait") {
-    clearTimeout(waitTimeout);
-    speedState = "idle";
-    speedChallengeId = null;
-    speedBox.className = "speed-pad state-idle";
-    speedBox.textContent = "3fes hna bach tebda";
-    speedRes.textContent = "❌ Zrebt! Tsenna 7ta ywelli khdar.";
-  } else if (speedState === "go") {
-    const reactionMs = Math.round(performance.now() - greenShownAt);
-    speedState = "idle";
-    speedBox.className = "speed-pad state-idle";
-    speedBox.textContent = "3fes hna bach tebda";
-
-    try {
-      const data = await apiCall("/game/speed/claim", "POST", {
-        challengeId: speedChallengeId,
-        reactionMs
-      });
-      speedRes.textContent = data.message;
-      if (data.user) {
-        currentUser = data.user;
-        renderAuthUI();
+    if (list) {
+      if (!data.activities || !data.activities.length) {
+        list.innerHTML = `<p class="muted">Mazal ma kaynin activités mnchourin daba.</p>`;
+      } else {
+        list.innerHTML = data.activities
+          .map(
+            (a) => `
+            <div class="activity-item">
+              <div class="activity-meta">${a.date_label || "Jadid"}</div>
+              <div><strong>${a.title}</strong></div>
+              <div class="muted">${a.description || ""}</div>
+            </div>
+          `
+          )
+          .join("");
       }
-    } catch (err) {
-      speedRes.textContent = err.message;
     }
-    speedChallengeId = null;
+  } catch {
+    if (banner) banner.textContent = "Marhba bik f l-community dyal Abramou2!";
+    if (list) list.innerHTML = `<p class="muted">Mazal ma kaynin activités mnchourin daba.</p>`;
   }
-});
-
-// --- 7. ADMIN ACTIONS ---
-document.getElementById("admin-msg-btn").addEventListener("click", async () => {
-  const msg = document.getElementById("admin-msg-input").value.trim();
-  if (!msg) return;
-  try {
-    await apiCall("/admin/message", "POST", { message: msg });
-    document.getElementById("daily-message-text").textContent = msg;
-    document.getElementById("admin-msg-input").value = "";
-    alert("✅ Message dyal l-youm t-beddel!");
-  } catch (err) {
-    alert(err.message);
-  }
-});
-
-document.getElementById("admin-act-btn").addEventListener("click", async () => {
-  const title = document.getElementById("act-title").value.trim();
-  const date_label = document.getElementById("act-date").value.trim();
-  const description = document.getElementById("act-desc").value.trim();
-  if (!title || !date_label || !description) {
-    alert("3mmer ga3 l-ma3loumat!");
-    return;
-  }
-  try {
-    await apiCall("/admin/activity", "POST", { title, date_label, description });
-    document.getElementById("act-title").value = "";
-    document.getElementById("act-date").value = "";
-    document.getElementById("act-desc").value = "";
-    alert("✅ L-activité t-zadat!");
-    loadPublicData();
-  } catch (err) {
-    alert(err.message);
-  }
-});
-
-// --- 8. BOT WIDGET ---
-const botWin = document.getElementById("bot-window");
-document.getElementById("bot-toggle").addEventListener("click", () => botWin.classList.toggle("hidden"));
-document.getElementById("bot-close").addEventListener("click", () => botWin.classList.add("hidden"));
-
-function addBotMsg(text, sender = "bot") {
-  const box = document.getElementById("bot-messages");
-  const div = document.createElement("div");
-  div.className = `msg ${sender}`;
-  div.textContent = text;
-  box.appendChild(div);
-  box.scrollTop = box.scrollHeight;
 }
 
-function replyBot(q) {
-  const lower = q.toLowerCase();
-  if (lower.includes("live") || lower.includes("imta") || lower.includes("waqt")) {
-    return "L-live dyal Abramou2 kaybda kol nhar m3a 21:00 b waqt l-Maghrib f kick.com/abramou2 🇲🇦";
+async function loadLeaderboard() {
+  const tbody = el("leaderboardBody");
+  if (!tbody) return;
+
+  try {
+    const data = await apiRequest("leaderboard");
+    const rows = data.leaderboard || data.players || [];
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="4">Mazal ma kaynin la3ibin f l-leaderboard.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows
+      .map(
+        (p, idx) => `
+        <tr>
+          <td>#${idx + 1}</td>
+          <td>@${p.username} ${p.is_admin ? '<span class="tag">ADMIN</span>' : ""}</td>
+          <td>${p.streak || 0}d</td>
+          <td><strong class="accent">${p.points || 0}</strong></td>
+        </tr>
+      `
+      )
+      .join("");
+  } catch {
+    tbody.innerHTML = `<tr><td colspan="4">Ma t-qderch y-t-tcharja l-leaderboard.</td></tr>`;
   }
-  if (lower.includes("point") || lower.includes("niveau")) {
-    return "Tqdder tjme3 l-points b Pointage Yawmi (+25 pts) w b l-al3ab. Kol ma ktro l-points kaytla3 niveau dyalk!";
-  }
-  if (lower.includes("l3ab") || lower.includes("al3ab") || lower.includes("jeu")) {
-    return "3endna l3bat '3ref R-Raqm' (1-100) w 'L3ba dyal S-Sor3a'. Ga3 n-nata2ij kayt-7esbou f s-server!";
-  }
-  return "Sowlini 3la waqt l-live, kifach tjme3 points, wla l-al3ab li kaynin f s-site!";
 }
 
-document.querySelectorAll(".quick-q").forEach(btn => {
-  btn.addEventListener("click", () => {
-    const q = btn.dataset.q;
-    addBotMsg(q, "user");
-    setTimeout(() => addBotMsg(replyBot(q), "bot"), 250);
+async function rewardGame(game, score) {
+  if (!state.user) {
+    openAuthModal("login");
+    throw new Error("Dkhol l compte dyalk bach tjme3 l-points.");
+  }
+  const data = await apiRequest("game-reward", {
+    method: "POST",
+    body: JSON.stringify({ game, score }),
   });
-});
+  if (extractUser(data)) {
+    state.user = extractUser(data);
+  } else {
+    await fetchCurrentUser();
+  }
+  renderUserBar();
+  await loadLeaderboard();
+  return data.earned ?? score;
+}
 
-document.getElementById("bot-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const input = document.getElementById("bot-input");
-  const q = input.value.trim();
-  if (!q) return;
-  addBotMsg(q, "user");
-  input.value = "";
-  setTimeout(() => addBotMsg(replyBot(q), "bot"), 250);
-});
+function getMoroccoParts(date = new Date()) {
+  const fmt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Casablanca",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  const parts = Object.fromEntries(
+    fmt.formatToParts(date).map((p) => [p.type, p.value])
+  );
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+    second: Number(parts.second),
+  };
+}
 
-// Init
-loadPublicData();
-fetchCurrentUser();
+function startLiveCountdown() {
+  const update = () => {
+    const ma = getMoroccoParts(new Date());
+    const currentTotalSec = ma.hour * 3600 + ma.minute * 60 + ma.second;
+    const targetTotalSec = 21 * 3600;
+    let diffSec = targetTotalSec - currentTotalSec;
+    if (diffSec < 0) {
+      diffSec += 24 * 3600;
+    }
+
+    const h = String(Math.floor(diffSec / 3600)).padStart(2, "0");
+    const m = String(Math.floor((diffSec % 3600) / 60)).padStart(2, "0");
+    const s = String(diffSec % 60).padStart(2, "0");
+
+    if (el("cdHours")) el("cdHours").textContent = h;
+    if (el("cdMinutes")) el("cdMinutes").textContent = m;
+    if (el("cdSeconds")) el("cdSeconds").textContent = s;
+  };
+
+  update();
+  setInterval(update, 1000);
+}
+
+function initTabs() {
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tab = btn.dataset.tab;
+      document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      document.querySelectorAll(".tab-panel").forEach((panel) => {
+        panel.classList.toggle("hidden", panel.id !== `tab-${tab}`);
+      });
+      if (tab === "leaderboard") loadLeaderboard();
+    });
+  });
+}
+
+function initGames() {
+  el("guessBtn")?.addEventListener("click", async () => {
+    const guess = Number(el("guessInput")?.value);
+    const secret = Math.floor(Math.random() * 100) + 1;
+    if (!guess || guess < 1 || guess > 100) {
+      if (el("guessResult")) el("guessResult").textContent = "Khtar raqm bin 1 w 100.";
+      return;
+    }
+    if (guess === secret) {
+      try {
+        const earned = await rewardGame("number_guess", 100);
+        if (el("guessResult")) {
+          el("guessResult").textContent = `Nadi! Jebtiha lasq (${secret})! +${earned} pts.`;
+        }
+      } catch (e) {
+        if (el("guessResult")) el("guessResult").textContent = e.message;
+      }
+    } else if (el("guessResult")) {
+      el("guessResult").textContent = `La, raqm kan ${secret}. Jarreb marra okhra!`;
+    }
+  });
+
+  const speedBtn = el("speedBtn") || el("speedStartBtn") || el("speedClickBtn");
+  speedBtn?.addEventListener("click", async () => {
+    if (state.reactionReady) {
+      const ms = Math.round(performance.now() - state.reactionStart);
+      state.reactionReady = false;
+      speedBtn.classList.remove("ready");
+      speedBtn.textContent = "3fes hna bach tebda";
+      const pts = ms < 300 ? 40 : ms < 500 ? 25 : 15;
+      try {
+        const earned = await rewardGame("speed", pts);
+        if (el("speedResult")) {
+          el("speedResult").textContent = `Sor3a dyalk: ${ms}ms -> +${earned} pts!`;
+        }
+      } catch (e) {
+        if (el("speedResult")) el("speedResult").textContent = e.message;
+      }
+      return;
+    }
+
+    if (state.reactionTimer) {
+      clearTimeout(state.reactionTimer);
+      state.reactionTimer = null;
+      speedBtn.classList.remove("ready");
+      speedBtn.textContent = "3fes hna bach tebda";
+      if (el("speedResult")) {
+        el("speedResult").textContent = "3festi qbel ma ywelli khdar! Jarreb tani.";
+      }
+      return;
+    }
+
+    speedBtn.classList.remove("ready");
+    speedBtn.textContent = "Tsenna ywelli KHDAR...";
+    if (el("speedResult")) el("speedResult").textContent = "Rdd l-bal melli ywelli khdar...";
+
+    const delay = Math.floor(Math.random() * 2500) + 1200;
+    state.reactionTimer = setTimeout(() => {
+      state.reactionReady = true;
+      state.reactionStart = performance.now();
+      speedBtn.classList.add("ready");
+      speedBtn.textContent = "KHDAR! 3FES DABA!";
+    }, delay);
+  });
+}
+
+function initBot() {
+  const replyBot = (rawText) => {
+    const q = rawText.trim();
+    if (!q) return;
+    const lower = q.toLowerCase();
+    let answer = "Ana hna bach n-3awnek! Swel 3la l-live (21:00), l-points, wla l-al3ab.";
+
+    if (lower.includes("live") || lower.includes("imta") || lower.includes("waqt")) {
+      answer = "L-live dyal Abramou2 kay-bda kol nhar m3a 21:00 b waqt l-Maghrib 🇲🇦 f kick.com/abramou2.";
+    } else if (lower.includes("point") || lower.includes("niveau") || lower.includes("série")) {
+      answer = "Kat-jme3 l-points mn Pointage Yawmi (+25 pts) w mn l-al3ab bach t-telle3 n-niveau dyalk.";
+    } else if (lower.includes("lo3ba") || lower.includes("l3ab") || lower.includes("raqm") || lower.includes("sor3a")) {
+      answer = "3ndek l3ba 3ref R-Raqm (1-100) b +100 pts w L3ba dyal S-Sor3a melli ywelli l-bouton khdar.";
+    }
+
+    const box = el("botMessages") || el("bot-messages");
+    if (box) {
+      box.innerHTML += `
+        <div class="bot-msg user">${q}</div>
+        <div class="bot-msg bot">${answer}</div>
+      `;
+      box.scrollTop = box.scrollHeight;
+    }
+    const input = el("botInput") || el("bot-input");
+    if (input) input.value = "";
+  };
+
+  const sendBtn = el("botSendBtn");
+  const input = el("botInput") || el("bot-input");
+  const form = el("bot-form");
+
+  sendBtn?.addEventListener("click", () => replyBot(input?.value || ""));
+  input?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      replyBot(input.value || "");
+    }
+  });
+  form?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    replyBot(input?.value || "");
+  });
+
+  document.querySelectorAll(".bot-quick-btn, .quick-q").forEach((btn) => {
+    btn.addEventListener("click", () => replyBot(btn.dataset.q || btn.textContent || ""));
+  });
+}
+
+function initActions() {
+  el("checkinBtn")?.addEventListener("click", async () => {
+    try {
+      const data = await apiRequest("checkin", { method: "POST" });
+      if (extractUser(data)) {
+        state.user = extractUser(data);
+      } else {
+        await fetchCurrentUser();
+      }
+      renderUserBar();
+      await loadLeaderboard();
+      alert(`Pointage yawmi t-sjel! +${data.reward || 25} pts`);
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  el("refreshLbBtn")?.addEventListener("click", loadLeaderboard);
+
+  el("saveDailyMsgBtn")?.addEventListener("click", async () => {
+    try {
+      await apiRequest("admin/settings", {
+        method: "POST",
+        body: JSON.stringify({ daily_message: el("adminDailyMsgInput")?.value || "" }),
+      });
+      await loadPublicData();
+      alert("Message dyal l-youm t-beddel!");
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  el("addActivityBtn")?.addEventListener("click", async () => {
+    try {
+      await apiRequest("admin/activities", {
+        method: "POST",
+        body: JSON.stringify({
+          title: el("actTitleInput")?.value || "",
+          date_label: el("actDateInput")?.value || "",
+          description: el("actDescInput")?.value || "",
+        }),
+      });
+      if (el("actTitleInput")) el("actTitleInput").value = "";
+      if (el("actDateInput")) el("actDateInput").value = "";
+      if (el("actDescInput")) el("actDescInput").value = "";
+      await loadPublicData();
+      alert("Activité t-nchrat!");
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  el("closeAuthBtn")?.addEventListener("click", closeAuthModal);
+  el("toggleAuthModeBtn")?.addEventListener("click", () =>
+    openAuthModal(state.authMode === "login" ? "register" : "login")
+  );
+  el("authSubmitBtn")?.addEventListener("click", submitAuth);
+  el("authForm")?.addEventListener("submit", submitAuth);
+}
+
+(async function boot() {
+  startLiveCountdown();
+  initTabs();
+  initGames();
+  initBot();
+  initActions();
+  await fetchCurrentUser();
+  await Promise.all([loadPublicData(), loadLeaderboard()]);
+})();
+  
