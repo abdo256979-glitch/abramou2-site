@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ary">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Abramou2 | L-Community Resmiya</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <header class="navbar">
+    <div class="logo">
+      <span class="dot"></span> ABRAMOU<span class="green">2</span>
+    </div>
+    <nav class="nav-links">
+      <a href="#live-section">L-Live</a>
+      <a href="#games-section">Al3ab & Points</a>
+      <a href="#activities-section">Activités</a>
+    </nav>
+    <div id="auth-nav">
+      <button id="open-auth-btn" class="btn btn-primary">Dkhol / T-sajjel</button>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="daily-banner">
+      <span class="badge">📢 MESSAGE DYAL L-YOUM</span>
+      <p id="daily-message-text">Kancharjiw l-message...</p>
+    </div>
+
+    <h1>Marhba bik f l-3alam dyal <span class="green">Abramou2</span></h1>
+    <p class="subtitle">L-live kol nhar m3a <strong>21:00</strong> b waqt l-Maghrib 🇲🇦</p>
+
+    <div class="countdown-box">
+      <div class="time-unit"><span id="cd-hours">00</span><small>Sa3a</small></div>
+      <div class="sep">:</div>
+      <div class="time-unit"><span id="cd-mins">00</span><small>Dqiqa</small></div>
+      <div class="sep">:</div>
+      <div class="time-unit"><span id="cd-secs">00</span><small>Taniya</small></div>
+    </div>
+    <p id="live-status-text" class="status-note"></p>
+  </section>
+
+  <section id="live-section" class="container">
+    <div class="section-header">
+      <h2>📺 L-Live & Chat Direct</h2>
+      <a href="https://kick.com/abramou2" target="_blank" rel="noopener noreferrer" class="btn btn-outline">
+        Fta7 f Kick.com ↗
+      </a>
+    </div>
+
+    <div class="kick-grid">
+      <div class="player-wrapper">
+        <iframe 
+          src="https://player.kick.com/abramou2" 
+          frameborder="0" 
+          allowfullscreen="true" 
+          scrolling="no">
+        </iframe>
+        <div class="fallback-bar">
+          Ila ma khdemch l-video hna: <a href="https://kick.com/abramou2" target="_blank" rel="noopener noreferrer">Tferrej direct f Kick</a>
+        </div>
+      </div>
+
+      <div class="chat-wrapper">
+        <iframe 
+          src="https://kick.com/abramou2/chatroom" 
+          frameborder="0">
+        </iframe>
+        <div class="fallback-bar">
+          Chat ma tcharjach? <a href="https://kick.com/abramou2" target="_blank" rel="noopener noreferrer">Dkhol l chat f Kick</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="games-section" class="container">
+    <h2>🎮 L-Points, Niveaux w L-Al3ab</h2>
+
+    <div id="user-dashboard" class="card profile-card hidden">
+      <div class="profile-info">
+        <div>
+          <h3 id="profile-username">@user</h3>
+          <span id="profile-level" class="level-badge">Niveau 1 - Mobtadi2</span>
+        </div>
+        <div class="stats">
+          <div class="stat-box">
+            <span class="stat-val green" id="profile-points">0</span>
+            <span class="stat-lbl">Points</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-val" id="profile-streak">0 🔥</span>
+            <span class="stat-lbl">Série (Ayyam)</span>
+          </div>
+        </div>
+      </div>
+      <div class="profile-actions">
+        <button id="checkin-btn" class="btn btn-primary">✅ Pointage Yawmi (+25 pts)</button>
+        <button id="logout-btn" class="btn btn-danger">Khrouj</button>
+      </div>
+    </div>
+
+    <div id="guest-prompt" class="card guest-box">
+      <p>🔒 Dkhol l compte dyalk bach tjme3 l-points, t-telle3 niveau, w t-l3eb!</p>
+      <button id="guest-login-btn" class="btn btn-primary">Dkhol daba</button>
+    </div>
+
+    <div class="games-grid">
+      <div class="card game-card">
+        <h3>🎲 3ref R-Raqm (1 - 100)</h3>
+        <p>Khtar raqm bin 1 w 100. Ila jebtih lasq kat-rbe7 <strong>+100 pts</strong>!</p>
+        <div class="game-controls">
+          <input type="number" id="guess-input" min="1" max="100" placeholder="1 - 100" />
+          <button id="guess-btn" class="btn btn-primary">Jarreb</button>
+        </div>
+        <p id="guess-result" class="game-msg"></p>
+      </div>
+
+      <div class="card game-card">
+        <h3>⚡ L3ba dyal S-Sor3a</h3>
+        <p>3fes 3la l-bouton melli ywelli lon dyalo <strong>KHDAR</strong>!</p>
+        <button id="speed-box" class="speed-pad state-idle">3fes hna bach tebda</button>
+        <p id="speed-result" class="game-msg"></p>
+      </div>
+    </div>
+  </section>
+
+  <section id="activities-section" class="container">
+    <h2>📅 L-Activités w L-Barnamaj</h2>
+    <div id="activities-list" class="activities-grid"></div>
+  </section>
+
+  <section id="admin-section" class="container hidden">
+    <div class="card admin-card">
+      <h2>🛡️ Espace Admin / Modir</h2>
+      
+      <div class="admin-block">
+        <h3>Beddel Message dyal L-Youm</h3>
+        <div class="form-row">
+          <input type="text" id="admin-msg-input" placeholder="Kteb l-message jdid..." maxlength="300" />
+          <button id="admin-msg-btn" class="btn btn-primary">7fed</button>
+        </div>
+      </div>
+
+      <div class="admin-block">
+        <h3>Zid Activité Jdida</h3>
+        <input type="text" id="act-title" placeholder="3onwan l-activité (ex: Tournoi FIFA)" maxlength="100" />
+        <input type="text" id="act-date" placeholder="Waqt (ex: S-Sebt m3a 22:00)" maxlength="50" />
+        <textarea id="act-desc" placeholder="Tafasil dyal l-activité..." maxlength="400"></textarea>
+        <button id="admin-act-btn" class="btn btn-primary">Ncher l-Activité</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="bot-widget">
+    <button id="bot-toggle" class="bot-fab">🤖 Bot Abramou2</button>
+    <div id="bot-window" class="bot-box hidden">
+      <div class="bot-header">
+        <span>🤖 Mosa3id Abramou2</span>
+        <button id="bot-close">✖</button>
+      </div>
+      <div id="bot-messages" class="bot-msgs">
+        <div class="msg bot">Salam! Ana l-bot dyal Abramou2. Sowwelni 3la l-live, l-points, wla l-al3ab!</div>
+      </div>
+      <div class="bot-quick">
+        <button class="quick-q" data-q="Imta l-live?">Imta l-live?</button>
+        <button class="quick-q" data-q="Kifach njme3 points?">Kifach njme3 points?</button>
+        <button class="quick-q" data-q="Chno homa l-al3ab?">L-al3ab?</button>
+      </div>
+      <form id="bot-form" class="bot-input-area">
+        <input type="text" id="bot-input" placeholder="Kteb so2al..." required />
+        <button type="submit">Sifet</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="auth-modal" class="modal hidden">
+    <div class="modal-content card">
+      <button id="close-modal" class="close-btn">✖</button>
+      <div class="tabs">
+        <button id="tab-login" class="tab active">Dkhol</button>
+        <button id="tab-register" class="tab">Compte Jdid</button>
+      </div>
+      <form id="auth-form">
+        <input type="text" id="auth-username" placeholder="Smiya (Username)" required minlength="3" maxlength="16" />
+        <input type="password" id="auth-password" placeholder="Mot de passe" required minlength="6" />
+        <button type="submit" id="auth-submit-btn" class="btn btn-primary full-w">Dkhol</button>
+        <p id="auth-error" class="error-text"></p>
+      </form>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <p>© 2026 Abramou2 Community. Msaweb b ❤️ l l-motaabi3in.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
